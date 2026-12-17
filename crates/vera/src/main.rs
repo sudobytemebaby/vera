@@ -1,126 +1,106 @@
-mod demo;
+mod docker;
+mod observer;
 
-use anyhow::{bail, Context, Result};
-use aya::{
-    maps::{MapData, RingBuf},
-    programs::{CgroupAttachMode, CgroupSockAddr},
-    Ebpf,
-};
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use docker::Project;
+use observer::Observer;
 use std::{
-    env,
-    fs::File,
     net::Ipv4Addr,
-    os::fd::AsRawFd,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
-    time::{Duration, Instant},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
 };
 use vera_common::ConnectEvent;
 
-static STOPPED: AtomicBool = AtomicBool::new(false);
-
-struct Observer {
-    events: RingBuf<MapData>,
-    _bpf: Ebpf,
+#[derive(Parser)]
+#[command(version, about = "Observe TCP connections of a Docker Compose project")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
 }
 
-impl Observer {
-    fn attach(cgroup: &Path, object: &Path) -> Result<Self> {
-        let mut bpf = Ebpf::load_file(object)
-            .with_context(|| format!("Load {} (requires BPF privileges)", object.display()))?;
-        let program: &mut CgroupSockAddr = bpf
-            .program_mut("observe_connect")
-            .context("Missing observe_connect program")?
-            .try_into()?;
-        program.load()?;
-        program.attach(File::open(cgroup)?, CgroupAttachMode::Single)?;
-        let events = RingBuf::try_from(bpf.take_map("EVENTS").context("Missing EVENTS map")?)?;
-        println!(
-            "READY cgroup={} mode=observe hook=cgroup/connect4",
-            cgroup.display()
-        );
-        Ok(Self { events, _bpf: bpf })
-    }
-
-    fn next_event(&mut self, timeout: Duration) -> Result<Option<ConnectEvent>> {
-        let deadline = Instant::now() + timeout;
-        while !STOPPED.load(Ordering::Relaxed) {
-            if let Some(item) = self.events.next() {
-                let event = ConnectEvent::from_bytes(&item)
-                    .with_context(|| format!("Unexpected event size: {}", item.len()))?;
-                return Ok(Some(event));
-            }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                break;
-            }
-            let mut fd = libc::pollfd {
-                fd: self.events.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: fd points to one initialized pollfd for the duration of poll.
-            let result = unsafe { libc::poll(&mut fd, 1, remaining.as_millis().min(100) as i32) };
-            if result < 0 {
-                let error = std::io::Error::last_os_error();
-                if error.kind() != std::io::ErrorKind::Interrupted {
-                    return Err(error.into());
-                }
-            }
-        }
-        Ok(None)
-    }
-}
-
-fn print_event(event: &ConnectEvent) {
-    let end = event.command.iter().position(|&b| b == 0).unwrap_or(16);
-    println!(
-        "CONNECT pid={} process={} cgroup={} dst={}:{}",
-        event.pid,
-        String::from_utf8_lossy(&event.command[..end]),
-        event.cgroup_id,
-        Ipv4Addr::from(event.address),
-        event.port,
-    );
-}
-
-fn default_object() -> Result<PathBuf> {
-    let executable = env::current_exe()?;
-    let target = executable
-        .parent()
-        .and_then(Path::parent)
-        .context("Cannot find target directory")?;
-    Ok(target.join("bpfel-unknown-none/release/vera-ebpf"))
+#[derive(Subcommand)]
+enum Command {
+    /// Print new IPv4/TCP connection attempts, identified by service name.
+    Observe {
+        /// Docker Compose project name (the com.docker.compose.project label).
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        project: String,
+        /// Local Docker Engine Unix socket.
+        #[arg(long, default_value = "/var/run/docker.sock")]
+        socket: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
-    let args: Vec<String> = env::args().skip(1).collect();
-    ctrlc::set_handler(|| STOPPED.store(true, Ordering::Relaxed))?;
-    match args.as_slice() {
-        [command] if command == "--help" || command == "-h" => {
-            println!("Usage: vera demo | observe CGROUP_PATH [BPF_OBJECT]");
-            Ok(())
-        }
-        [command] if command == "--version" => {
-            println!("vera {}", env!("CARGO_PKG_VERSION"));
-            Ok(())
-        }
-        [command] if command == "demo" => demo::run(&default_object()?),
-        [command, cgroup, port] if command == "_connect" => demo::connect(cgroup, port),
-        [command, cgroup] if command == "observe" => observe(Path::new(cgroup), &default_object()?),
-        [command, cgroup, object] if command == "observe" => {
-            observe(Path::new(cgroup), Path::new(object))
-        }
-        _ => bail!("Usage: vera demo | observe CGROUP_PATH [BPF_OBJECT]"),
-    }
-}
+    let Command::Observe { project, socket } = Cli::parse().command;
+    let project = Project::discover(&socket, &project)?;
+    let mut observer = Observer::attach(&project.containers)?;
 
-fn observe(cgroup: &Path, object: &Path) -> Result<()> {
-    let mut observer = Observer::attach(cgroup, object)?;
-    while !STOPPED.load(Ordering::Relaxed) {
+    let running = Arc::new(AtomicBool::new(true));
+    let signal = Arc::clone(&running);
+    ctrlc::set_handler(move || signal.store(false, Ordering::Relaxed))
+        .context("Install Ctrl+C handler")?;
+
+    eprintln!(
+        "Observing project {}: {} containers (IPv4/TCP, observe only)",
+        project.name,
+        project.containers.len()
+    );
+    for container in &project.containers {
+        eprintln!("  {} [{}]", container.service, container.name);
+    }
+    eprintln!("Waiting for new connections. Ctrl+C to stop.");
+
+    while running.load(Ordering::Relaxed) {
         if let Some(event) = observer.next_event(Duration::from_millis(100))? {
-            print_event(&event);
+            print_event(&project, &event);
         }
     }
     Ok(())
+}
+
+fn print_event(project: &Project, event: &ConnectEvent) {
+    let source = project
+        .source(event.cgroup_id)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("cgroup:{}", event.cgroup_id));
+    let address = Ipv4Addr::from(event.address);
+    let destination = project
+        .destination(address)
+        .map(str::to_owned)
+        .unwrap_or_else(|| address.to_string());
+    let end = event.command.iter().position(|&b| b == 0).unwrap_or(16);
+    println!(
+        "{source} -> {destination}:{} pid={} process={}",
+        event.port,
+        event.pid,
+        String::from_utf8_lossy(&event.command[..end]),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requires_an_explicit_project_and_has_no_demo_commands() {
+        for args in [
+            vec!["vera", "observe"],
+            vec!["vera", "observe", "--project", ""],
+            vec!["vera", "demo"],
+        ] {
+            assert!(Cli::try_parse_from(args).is_err());
+        }
+        let Command::Observe { project, socket } =
+            Cli::try_parse_from(["vera", "observe", "--project", "efir"])
+                .unwrap()
+                .command;
+        assert_eq!(project, "efir");
+        assert_eq!(socket, std::path::Path::new("/var/run/docker.sock"));
+    }
 }

@@ -19,7 +19,7 @@ feat(observer): resolve container names
 fix(ebpf): correct destination port decoding
 test(common): reject malformed event bytes
 ci: update Rust checks
-docs: describe the demo
+docs: describe project observation
 ```
 
 Allowed types: `feat`, `fix`, `infra`, `refactor`, `test`, `docs`, `ci`,

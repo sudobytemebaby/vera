@@ -10,7 +10,7 @@ aya-ebpf = "=0.1.1"
 vera-common = { path = "../common" }
 
 [[bin]]
-name = "vera-ebpf"
+name = "vera_ebpf"
 path = "src/main.rs"
 test = false
 bench = false
