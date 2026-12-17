@@ -21,6 +21,7 @@ pub struct Container {
     pub addresses: Vec<Ipv4Addr>,
 }
 
+/// Startup snapshot; container recreation or address changes require a restart.
 pub struct Project {
     pub name: String,
     pub containers: Vec<Container>,
@@ -38,6 +39,7 @@ impl Project {
             .unix_socket(socket)
             .timeout(Duration::from_secs(5))
             .build()?;
+        // Compose labels identify services across replicas; generated names are not parsed.
         let filters = serde_json::json!({"label": [format!("{PROJECT_LABEL}={name}")]});
         let summaries: Vec<Summary> = client
             .get("http://docker/containers/json")
@@ -67,6 +69,7 @@ impl Project {
                 "Container {} stopped during discovery; restart Vera",
                 inspect.name
             );
+            // The host PID reveals the actual cgroup path for either Docker cgroup driver.
             let contents = fs::read_to_string(format!("/proc/{}/cgroup", inspect.state.pid))
                 .with_context(|| {
                     format!(
@@ -75,6 +78,7 @@ impl Project {
                     )
                 })?;
             let cgroup = cgroup_path(&contents)?;
+            // On supported cgroup v2 hosts, the directory inode matches the BPF cgroup ID.
             let cgroup_id = fs::metadata(&cgroup)
                 .with_context(|| format!("Read cgroup {}", cgroup.display()))?
                 .ino();
@@ -128,6 +132,7 @@ impl Project {
 }
 
 fn cgroup_path(contents: &str) -> Result<PathBuf> {
+    // The unified cgroup v2 entry uses the format "0::/path".
     let relative = contents
         .lines()
         .find_map(|line| line.strip_prefix("0::"))
