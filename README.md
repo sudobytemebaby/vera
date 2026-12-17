@@ -1,7 +1,7 @@
 # Vera
 
 [![CI](https://github.com/sudobytemebaby/vera/actions/workflows/ci.yml/badge.svg)](https://github.com/sudobytemebaby/vera/actions/workflows/ci.yml)
-[![Rust 1.93.0](https://img.shields.io/badge/Rust-1.93.0-orange?logo=rust)](rust-toolchain.toml)
+[![Rust toolchain](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsudobytemebaby%2Fvera%2Fmain%2Frust-toolchain.toml&query=%24.toolchain.channel&label=Rust&logo=rust&color=orange)](rust-toolchain.toml)
 [![Linux](https://img.shields.io/badge/platform-Linux-blue?logo=linux)](#quick-start)
 [![Experimental](https://img.shields.io/badge/status-experimental-yellow)](#current-limits)
 
