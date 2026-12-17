@@ -77,6 +77,7 @@ fn run() -> Result<()> {
         }
     };
     let project = Project::discover(&socket, &name)?;
+    // An empty deny map makes the same kernel program work in observe mode.
     let denied = policy
         .as_ref()
         .map(|p| p.compile(&project))
@@ -97,6 +98,7 @@ fn run() -> Result<()> {
             output.event(&project, &event)?;
         }
     }
+    // Detach the kernel program before announcing that Vera has stopped.
     drop(observer);
     output::stopped()?;
     Ok(())

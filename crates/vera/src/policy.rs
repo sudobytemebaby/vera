@@ -50,11 +50,13 @@ impl Policy {
             .map(|rule| (rule.from.as_str(), rule.to.as_str()))
     }
 
+    /// Expand service directions across all discovered replicas and destination IPv4 addresses.
     pub fn compile(&self, project: &Project) -> Result<Vec<ConnectionKey>> {
         ensure!(
             self.project == project.name,
             "Policy belongs to another Compose project"
         );
+        // Overlapping rules may produce the same key; count only distinct map entries.
         let mut keys = BTreeSet::new();
         for rule in &self.deny {
             let sources: Vec<_> = project

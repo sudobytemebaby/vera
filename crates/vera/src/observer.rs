@@ -14,6 +14,7 @@ use vera_common::{ConnectEvent, ConnectionKey, MAX_DENIED_CONNECTIONS};
 
 pub struct Observer {
     events: RingBuf<MapData>,
+    // Own the unpinned links: dropping this object detaches Vera and removes its policy.
     _bpf: Ebpf,
 }
 
@@ -28,6 +29,7 @@ impl Observer {
             denied.len() <= MAX_DENIED_CONNECTIONS,
             "Too many deny rules"
         );
+        // Fill the map before any attachment can start enforcing the policy.
         {
             let mut rules = HashMap::<_, ConnectionKey, u8>::try_from(
                 bpf.map_mut("DENY").context("Missing DENY map")?,
@@ -63,6 +65,7 @@ impl Observer {
             if remaining.is_zero() {
                 return Ok(None);
             }
+            // Wait for ring-buffer readiness instead of continuously checking an empty ring.
             let mut fd = libc::pollfd {
                 fd: self.events.as_raw_fd(),
                 events: libc::POLLIN,

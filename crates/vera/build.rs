@@ -15,6 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=../../tools/versions.env");
     println!("cargo:rerun-if-changed=../../Cargo.lock");
     println!("cargo:rerun-if-changed=../common");
+    // Build the kernel object into OUT_DIR; observer.rs embeds it in the host binary.
     aya_build::build_ebpf(
         [Package {
             name: "vera-ebpf",

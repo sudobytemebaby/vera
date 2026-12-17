@@ -21,11 +21,13 @@ static DENY: HashMap<ConnectionKey, u8> =
 pub fn connect4(ctx: SockAddrContext) -> i32 {
     // SAFETY: the kernel supplies a valid bpf_sock_addr for this hook.
     let address = unsafe { &*ctx.sock_addr };
+    // connect4 also handles other protocols; this policy covers only TCP.
     if address.protocol != 6 {
         return 1;
     }
     // SAFETY: this helper takes no pointers and is supported by this hook.
     let cgroup_id = unsafe { bpf_get_current_cgroup_id() };
+    // Preserve the address octets from the network-order sockaddr field.
     let key = connection_key(cgroup_id, address.user_ip4.to_ne_bytes());
     // Only check key presence; never dereference a potentially changing map value.
     let denied = DENY.get_ptr(&key).is_some();
@@ -42,6 +44,7 @@ pub fn connect4(ctx: SockAddrContext) -> i32 {
         slot.submit(0);
     }
     // Enforcement must not depend on space in the event ring buffer.
+    // Returning 0 rejects connect with EPERM; 1 lets kernel processing continue.
     if denied {
         0
     } else {
