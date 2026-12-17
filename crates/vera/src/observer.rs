@@ -1,0 +1,73 @@
+use crate::docker::Container;
+use anyhow::{ensure, Context, Result};
+use aya::{
+    maps::{MapData, RingBuf},
+    programs::{CgroupAttachMode, CgroupSockAddr},
+    Ebpf,
+};
+use std::{
+    fs::File,
+    os::fd::AsRawFd,
+    time::{Duration, Instant},
+};
+use vera_common::ConnectEvent;
+
+pub struct Observer {
+    events: RingBuf<MapData>,
+    _bpf: Ebpf,
+}
+
+impl Observer {
+    pub fn attach(containers: &[Container]) -> Result<Self> {
+        let mut bpf = Ebpf::load(aya::include_bytes_aligned!(concat!(
+            env!("OUT_DIR"),
+            "/vera_ebpf"
+        )))
+        .context("Load embedded eBPF program; run Vera as root on the Docker host")?;
+        let program: &mut CgroupSockAddr = bpf
+            .program_mut("observe_connect")
+            .context("Missing observe_connect program")?
+            .try_into()?;
+        program.load().context("Load cgroup/connect4 program")?;
+        // BPF_LINK_CREATE takes zero mode flags; cgroup links already allow multiple programs.
+        for container in containers {
+            program
+                .attach(File::open(&container.cgroup)?, CgroupAttachMode::Single)
+                .with_context(|| format!("Attach to cgroup of {}", container.name))?;
+        }
+        let events = RingBuf::try_from(bpf.take_map("EVENTS").context("Missing EVENTS map")?)?;
+        Ok(Self { events, _bpf: bpf })
+    }
+
+    pub fn next_event(&mut self, timeout: Duration) -> Result<Option<ConnectEvent>> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(item) = self.events.next() {
+                return ConnectEvent::from_bytes(&item)
+                    .map(Some)
+                    .with_context(|| format!("Unexpected event size: {}", item.len()));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(None);
+            }
+            let mut fd = libc::pollfd {
+                fd: self.events.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: fd is one initialized pollfd, valid throughout this call.
+            let result = unsafe { libc::poll(&mut fd, 1, remaining.as_millis().min(100) as i32) };
+            if result < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.kind() != std::io::ErrorKind::Interrupted {
+                    return Err(error.into());
+                }
+            }
+            ensure!(
+                fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) == 0,
+                "Ring buffer polling failed"
+            );
+        }
+    }
+}

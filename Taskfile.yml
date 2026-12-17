@@ -23,5 +23,5 @@ tasks:
     desc: Check formatting, lint and tests
     cmds: ["make check"]
   build:
-    desc: Build the observer and eBPF program
+    desc: Build the standalone observer with embedded eBPF
     cmds: ["make build"]

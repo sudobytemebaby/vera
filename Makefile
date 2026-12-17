@@ -1,8 +1,6 @@
-include tools/versions.env
-
 export PATH := $(CURDIR)/.tools:$(PATH)
 
-.PHONY: all setup fmt fmt-check lint test check build observer ebpf
+.PHONY: all setup fmt fmt-check lint test check build
 
 all: build
 
@@ -24,10 +22,5 @@ test:
 
 check: fmt-check lint test
 
-build: observer ebpf
-
-observer:
+build:
 	cargo build --locked --release -p vera
-
-ebpf:
-	cargo +$(BPF_TOOLCHAIN) build --locked --release -p vera-ebpf --target bpfel-unknown-none -Z build-std=core
