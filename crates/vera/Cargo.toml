@@ -1,0 +1,13 @@
+[package]
+name = "vera"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = "1"
+aya = "=0.13.1"
+vera-common = { path = "../common" }
+ctrlc = "3"
+libc = "0.2"

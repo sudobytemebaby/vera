@@ -1,0 +1,27 @@
+version: "3"
+
+set: [pipefail]
+
+tasks:
+  default:
+    desc: List available tasks
+    silent: true
+    cmds: ["task --list"]
+  setup:
+    desc: Install pinned Rust/BPF tools and enable commit hooks
+    cmds: ["make setup"]
+  fmt:
+    desc: Format Rust sources
+    cmds: ["make fmt"]
+  lint:
+    desc: Run Clippy
+    cmds: ["make lint"]
+  test:
+    desc: Run unprivileged tests
+    cmds: ["make test"]
+  check:
+    desc: Check formatting, lint and tests
+    cmds: ["make check"]
+  build:
+    desc: Build the observer and eBPF program
+    cmds: ["make build"]

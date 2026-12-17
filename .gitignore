@@ -1,0 +1,16 @@
+# Rust output and downloaded tools
+/target/
+/.tools/
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.idea/
+.vscode/
+.task/
+*.swp
+*~
+.DS_Store

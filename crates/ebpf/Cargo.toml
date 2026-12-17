@@ -1,0 +1,16 @@
+[package]
+name = "vera-ebpf"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aya-ebpf = "=0.1.1"
+vera-common = { path = "../common" }
+
+[[bin]]
+name = "vera-ebpf"
+path = "src/main.rs"
+test = false
+bench = false

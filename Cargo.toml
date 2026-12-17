@@ -1,0 +1,17 @@
+[workspace]
+members = ["crates/common", "crates/ebpf", "crates/vera"]
+default-members = ["crates/vera"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+repository = "https://github.com/sudobytemebaby/vera"
+rust-version = "1.93"
+
+[profile.release]
+panic = "abort"
+
+[profile.release.package.vera-ebpf]
+debug = 2
+codegen-units = 1
