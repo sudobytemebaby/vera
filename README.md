@@ -1,6 +1,9 @@
 # Vera
 
 [![CI](https://github.com/sudobytemebaby/vera/actions/workflows/ci.yml/badge.svg)](https://github.com/sudobytemebaby/vera/actions/workflows/ci.yml)
+[![Rust 1.93.0](https://img.shields.io/badge/Rust-1.93.0-orange?logo=rust)](rust-toolchain.toml)
+[![Linux](https://img.shields.io/badge/platform-Linux-blue?logo=linux)](#quick-start)
+[![Experimental](https://img.shields.io/badge/status-experimental-yellow)](#current-limits)
 
 Vera is a small Linux eBPF connection observer written in Rust with Aya.
 It records attempts to open new IPv4/TCP connections from a selected cgroup,
