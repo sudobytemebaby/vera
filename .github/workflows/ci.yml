@@ -37,13 +37,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.59.0"
       - name: Install pinned toolchains and BPF linker
-        run: make setup
+        run: just setup
+      - name: Check justfile formatting
+        run: just --fmt --check
       - name: Check formatting
-        run: make fmt-check
+        run: just fmt-check
       - name: Clippy
-        run: make lint
+        run: just lint
       - name: Unit tests
-        run: make test
+        run: just test
       - name: Build userspace and eBPF programs
-        run: make build
+        run: just build

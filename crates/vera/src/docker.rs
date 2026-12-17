@@ -18,7 +18,7 @@ pub struct Container {
     pub service: String,
     pub cgroup: PathBuf,
     pub cgroup_id: u64,
-    addresses: Vec<Ipv4Addr>,
+    pub addresses: Vec<Ipv4Addr>,
 }
 
 pub struct Project {
@@ -89,7 +89,7 @@ impl Project {
         Self::from_containers(name, containers)
     }
 
-    fn from_containers(name: &str, mut containers: Vec<Container>) -> Result<Self> {
+    pub(crate) fn from_containers(name: &str, mut containers: Vec<Container>) -> Result<Self> {
         containers.sort_by(|a, b| (&a.service, &a.name).cmp(&(&b.service, &b.name)));
         let mut sources = HashMap::new();
         let mut destinations = HashMap::new();
