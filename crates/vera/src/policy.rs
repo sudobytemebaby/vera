@@ -44,8 +44,10 @@ impl Policy {
         Ok(policy)
     }
 
-    pub fn rule_count(&self) -> usize {
-        self.deny.len()
+    pub fn directions(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.deny
+            .iter()
+            .map(|rule| (rule.from.as_str(), rule.to.as_str()))
     }
 
     pub fn compile(&self, project: &Project) -> Result<Vec<ConnectionKey>> {

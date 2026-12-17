@@ -24,14 +24,36 @@ Vera discovers the project's running containers, attaches its eBPF program to
 their cgroups, and prints connection attempts:
 
 ```text
-ALLOW nginx -> gateway:8080 pid=1234 process=nginx
-ALLOW message -> room:8080 pid=1235 process=wget
+vera 0.1.0 · container network controller
+
+  project     efir
+  mode        observe
+  containers  10
+  scope       new direct IPv4/TCP connections
+
+Attached. Watching new connections. Ctrl+C to stop.
+
+ALLOW  nginx     → gateway:8080           nginx             pid=1234
+ALLOW  message   → room:8080              wget              pid=1235
 ```
 
 These lines illustrate the format; process IDs vary. Addresses outside the
 selected project remain numeric. Startup information goes to stderr and
 connection events to stdout. `ALLOW`/`DENY` is this instance's policy decision,
-not proof that a connection succeeded. Ctrl+C detaches Vera.
+not proof that a connection succeeded. Ctrl+C detaches Vera before reporting
+that it stopped. In enforce mode, the startup summary also lists denied service
+pairs.
+
+Terminal output uses a bold title, green `ALLOW`, red `DENY`, and dimmed details.
+Colors are disabled automatically when a stream is redirected. Set `NO_COLOR=1`
+to disable colors in a terminal too; the just commands preserve it through sudo:
+
+```bash
+NO_COLOR=1 just observe
+just observe > connections.log
+```
+
+Connection events are flushed immediately, including when written to a file.
 
 The executable contains its eBPF program: copy `target/release/vera` to another
 location and run it without a separate object file, Docker CLI, or Rust toolchain.
@@ -73,7 +95,7 @@ socket, as with `observe`.
 This denies **new direct IPv4/TCP connections** from every currently discovered
 `websocket` container to every current IPv4 address of `room`, on all TCP ports.
 Other directions remain allowed by Vera, including `room` to `websocket`.
-The log shows attempts such as `DENY websocket -> room:8080 ...`.
+The log shows attempts such as `DENY   websocket → room:8080 ...`.
 
 Rules are validated and loaded into the kernel before attachments are enabled.
 Unknown service names, unknown configuration fields, empty rules, and policies
@@ -122,7 +144,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for commit and PR conventions.
 | `justfile` | Setup, checks, build, and privileged run commands |
 | `crates/ebpf/src/main.rs` | Kernel hook for new IPv4/TCP connection attempts |
 | `crates/common/src/lib.rs` | Shared event layout and byte decoding |
-| `crates/vera/src/main.rs` | CLI, signals, and event output |
+| `crates/vera/src/main.rs` | CLI, signals, and application lifecycle |
+| `crates/vera/src/output.rs` | Startup summary, styled events, and diagnostics |
 | `crates/vera/src/docker.rs` | Docker API discovery and service/cgroup/IP mappings |
 | `crates/vera/src/observer.rs` | Aya loader, deny map, attachments, and event reader |
 | `crates/vera/src/policy.rs` | TOML parsing and service-pair expansion |

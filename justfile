@@ -37,8 +37,8 @@ build:
 
 # Build and observe a Compose project; optionally choose a Docker socket.
 observe project="efir" socket="/var/run/docker.sock": build
-    sudo -- ./target/release/vera observe --project "$1" --socket "$2"
+    sudo --preserve-env=NO_COLOR -- ./target/release/vera observe --project "$1" --socket "$2"
 
 # Build and enforce a TOML policy; optionally choose a Docker socket.
 enforce config="vera.example.toml" socket="/var/run/docker.sock": build
-    sudo -- ./target/release/vera enforce --config "$1" --socket "$2"
+    sudo --preserve-env=NO_COLOR -- ./target/release/vera enforce --config "$1" --socket "$2"
