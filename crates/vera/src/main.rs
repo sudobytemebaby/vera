@@ -1,22 +1,24 @@
 mod docker;
 mod observer;
+mod output;
 mod policy;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use docker::Project;
 use observer::Observer;
+use output::Output;
 use policy::Policy;
 use std::{
-    net::Ipv4Addr,
+    io,
     path::PathBuf,
+    process::ExitCode,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
     time::Duration,
 };
-use vera_common::ConnectEvent;
 
 #[derive(Parser)]
 #[command(
@@ -50,7 +52,23 @@ enum Command {
     },
 }
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            if error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
+            {
+                return ExitCode::SUCCESS;
+            }
+            output::error(&error);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
     let (name, socket, policy) = match Cli::parse().command {
         Command::Observe { project, socket } => (project, socket, None),
         Command::Enforce { config, socket } => {
@@ -71,48 +89,17 @@ fn main() -> Result<()> {
     ctrlc::set_handler(move || signal.store(false, Ordering::Relaxed))
         .context("Install Ctrl+C handler")?;
 
-    eprintln!(
-        "Project {}: {} containers, mode={}, deny rules={} (IPv4/TCP)",
-        project.name,
-        project.containers.len(),
-        if policy.is_some() {
-            "enforce"
-        } else {
-            "observe"
-        },
-        policy.as_ref().map_or(0, Policy::rule_count)
-    );
-    for container in &project.containers {
-        eprintln!("  {} [{}]", container.service, container.name);
-    }
-    eprintln!("Waiting for new connections. Ctrl+C to stop.");
+    let mut output = Output::new(&project);
+    output::attached(&project, policy.as_ref())?;
 
     while running.load(Ordering::Relaxed) {
         if let Some(event) = observer.next_event(Duration::from_millis(100))? {
-            print_event(&project, &event);
+            output.event(&project, &event)?;
         }
     }
+    drop(observer);
+    output::stopped()?;
     Ok(())
-}
-
-fn print_event(project: &Project, event: &ConnectEvent) {
-    let source = project
-        .source(event.cgroup_id)
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("cgroup:{}", event.cgroup_id));
-    let address = Ipv4Addr::from(event.address);
-    let destination = project
-        .destination(address)
-        .map(str::to_owned)
-        .unwrap_or_else(|| address.to_string());
-    let end = event.command.iter().position(|&b| b == 0).unwrap_or(16);
-    let decision = if event.denied == 0 { "ALLOW" } else { "DENY" };
-    println!(
-        "{decision} {source} -> {destination}:{} pid={} process={}",
-        event.port,
-        event.pid,
-        String::from_utf8_lossy(&event.command[..end]),
-    );
 }
 
 #[cfg(test)]
