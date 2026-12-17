@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-# Pinned versions shared with Make and CI.
+# Pinned Rust/BPF tool versions shared with the build and CI.
 source "$ROOT/tools/versions.env"
 RUST_TOOLCHAIN="$(awk -F '"' '/^channel =/ { print $2 }' "$ROOT/rust-toolchain.toml")"
 

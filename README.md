@@ -11,11 +11,14 @@ and resolves destination addresses to service names within that project.
 
 ## Run
 
-Start the Compose project, then run Vera on the Docker host:
+Start the Compose project, then build and run Vera on the Docker host:
 
 ```bash
-sudo ./target/release/vera observe --project efir
+just observe
 ```
+
+`just observe` defaults to project `efir`; use `just observe my-project` for another
+Compose project. The command builds as your user, then uses `sudo` to run Vera.
 
 Vera discovers the project's running containers, attaches its eBPF program to
 their cgroups, and prints connection attempts:
@@ -38,7 +41,7 @@ The target host still needs local Docker Engine, cgroup v2, BPF/ring buffer supp
 For a different local Docker socket:
 
 ```bash
-sudo ./vera observe --project efir --socket /path/to/docker.sock
+just observe efir /path/to/docker.sock
 ```
 
 Container discovery is a snapshot taken at startup. Start Vera after the
@@ -60,8 +63,12 @@ to = "room"
 Run the included [example policy](vera.example.toml):
 
 ```bash
-sudo ./target/release/vera enforce --config vera.example.toml
+just enforce
 ```
+
+The default config is `vera.example.toml`; choose another file with
+`just enforce path/to/policy.toml`. An optional second argument selects the Docker
+socket, as with `observe`.
 
 This denies **new direct IPv4/TCP connections** from every currently discovered
 `websocket` container to every current IPv4 address of `room`, on all TCP ports.
@@ -83,27 +90,36 @@ only while this Vera process is alive; exiting or crashing unloads them.
 
 ## Build
 
-On x86_64 or aarch64 Linux with Rustup, make, curl, tar, and zstd support:
+On x86_64 or aarch64 Linux with Rustup, [just](https://just.systems/man/en/installation.html),
+curl, tar, and zstd support (CI uses just 1.59.0):
 
 ```bash
-make setup
-make check
-make build
+just setup
+just check
+just build
 ./target/release/vera --help
 ```
 
-`make build` builds the kernel program with the pinned nightly toolchain and
+`just build` builds the kernel program with the pinned nightly toolchain and
 embeds it into the userspace executable. Compilation and unit tests need no root.
 Toolchain versions are kept in `rust-toolchain.toml` and `tools/versions.env`;
 `Cargo.lock` is committed. Downloaded tools and build output are ignored by Git.
 
-Task users can run `task setup`, `task check`, and `task build`, as in Efir.
+Run `just` to list all commands. `just fmt`, `just lint`, and `just test` are also
+available individually. To run a copied binary without just:
+
+```bash
+sudo ./vera observe --project efir
+sudo ./vera enforce --config policy.toml
+```
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for commit and PR conventions.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
+| `justfile` | Setup, checks, build, and privileged run commands |
 | `crates/ebpf/src/main.rs` | Kernel hook for new IPv4/TCP connection attempts |
 | `crates/common/src/lib.rs` | Shared event layout and byte decoding |
 | `crates/vera/src/main.rs` | CLI, signals, and event output |

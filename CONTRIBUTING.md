@@ -4,12 +4,13 @@ Vera uses a Rust workspace and GitHub Actions. Keep changes small and describe
 the behavior a reviewer can verify.
 
 ```bash
-make setup
-make check
-make build
+just setup
+just check
+just build
 ```
 
-Task users can run `task setup`, `task check`, and `task build` instead.
+Run `just` to list commands, including `observe [project]` and `enforce [config]`.
+These run commands build as your user and use `sudo` only for the binary.
 The setup command enables `.githooks/commit-msg` for this checkout.
 
 Use Conventional Commits, following the same style as Efir:
