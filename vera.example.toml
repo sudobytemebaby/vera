@@ -1,0 +1,7 @@
+# Deny new IPv4/TCP connections from websocket to room on every port.
+# Other directions remain allowed. Rules apply while Vera is running.
+project = "efir"
+
+[[deny]]
+from = "websocket"
+to = "room"

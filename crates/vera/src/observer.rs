@@ -1,7 +1,7 @@
 use crate::docker::Container;
 use anyhow::{ensure, Context, Result};
 use aya::{
-    maps::{MapData, RingBuf},
+    maps::{HashMap, MapData, RingBuf},
     programs::{CgroupAttachMode, CgroupSockAddr},
     Ebpf,
 };
@@ -10,7 +10,7 @@ use std::{
     os::fd::AsRawFd,
     time::{Duration, Instant},
 };
-use vera_common::ConnectEvent;
+use vera_common::{ConnectEvent, ConnectionKey, MAX_DENIED_CONNECTIONS};
 
 pub struct Observer {
     events: RingBuf<MapData>,
@@ -18,15 +18,27 @@ pub struct Observer {
 }
 
 impl Observer {
-    pub fn attach(containers: &[Container]) -> Result<Self> {
+    pub fn attach(containers: &[Container], denied: &[ConnectionKey]) -> Result<Self> {
         let mut bpf = Ebpf::load(aya::include_bytes_aligned!(concat!(
             env!("OUT_DIR"),
             "/vera_ebpf"
         )))
         .context("Load embedded eBPF program; run Vera as root on the Docker host")?;
+        ensure!(
+            denied.len() <= MAX_DENIED_CONNECTIONS,
+            "Too many deny rules"
+        );
+        {
+            let mut rules = HashMap::<_, ConnectionKey, u8>::try_from(
+                bpf.map_mut("DENY").context("Missing DENY map")?,
+            )?;
+            for key in denied {
+                rules.insert(key, 1_u8, 0).context("Load deny rule")?;
+            }
+        }
         let program: &mut CgroupSockAddr = bpf
-            .program_mut("observe_connect")
-            .context("Missing observe_connect program")?
+            .program_mut("connect4")
+            .context("Missing connect4 program")?
             .try_into()?;
         program.load().context("Load cgroup/connect4 program")?;
         // BPF_LINK_CREATE takes zero mode flags; cgroup links already allow multiple programs.

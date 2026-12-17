@@ -9,8 +9,19 @@ pub struct ConnectEvent {
     pub pid: u32,
     pub address: [u8; 4],
     pub port: u16,
-    pub padding: [u8; 6],
+    pub denied: u8,
+    pub padding: [u8; 5],
     pub command: [u8; 16],
+}
+
+pub const MAX_DENIED_CONNECTIONS: usize = 1024;
+
+// Two fixed-width words avoid padding differences between userspace and eBPF.
+// Port is deliberately absent: a pair denies all TCP ports at this address.
+pub type ConnectionKey = [u64; 2];
+
+pub const fn connection_key(cgroup_id: u64, address: [u8; 4]) -> ConnectionKey {
+    [cgroup_id, u32::from_ne_bytes(address) as u64]
 }
 
 const _: () = assert!(core::mem::size_of::<ConnectEvent>() == 40);
@@ -37,6 +48,7 @@ mod tests {
         bytes[8..12].copy_from_slice(&1234_u32.to_ne_bytes());
         bytes[12..16].copy_from_slice(&[10, 0, 0, 9]);
         bytes[16..18].copy_from_slice(&50051_u16.to_ne_bytes());
+        bytes[18] = 1;
         bytes[24..28].copy_from_slice(b"curl");
         bytes
     }
@@ -48,6 +60,7 @@ mod tests {
         assert_eq!(event.pid, 1234);
         assert_eq!(event.address, [10, 0, 0, 9]);
         assert_eq!(event.port, 50051);
+        assert_eq!(event.denied, 1);
         assert_eq!(&event.command[..4], b"curl");
     }
 
@@ -67,5 +80,6 @@ mod tests {
         let event = ConnectEvent::from_bytes(&buffer.0[1..]).unwrap();
         assert_eq!(event.pid, 1234);
         assert_eq!(event.port, 50051);
+        assert_eq!(event.denied, 1);
     }
 }

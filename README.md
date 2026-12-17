@@ -2,12 +2,12 @@
 
 [![CI](https://github.com/sudobytemebaby/vera/actions/workflows/ci.yml/badge.svg)](https://github.com/sudobytemebaby/vera/actions/workflows/ci.yml)
 [![Rust toolchain](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsudobytemebaby%2Fvera%2Fmain%2Frust-toolchain.toml&query=%24.toolchain.channel&label=Rust&logo=rust&color=orange)](rust-toolchain.toml)
-[![Linux](https://img.shields.io/badge/platform-Linux-blue?logo=linux)](#quick-start)
+[![Linux](https://img.shields.io/badge/platform-Linux-blue?logo=linux)](#run)
 [![Experimental](https://img.shields.io/badge/status-experimental-yellow)](#current-limits)
 
-Vera observes new IPv4/TCP connection attempts from the containers of a local
-Docker Compose project. It identifies sources by cgroup and resolves destination
-addresses to service names within that project.
+Vera observes and optionally restricts new IPv4/TCP connection attempts from
+the containers of a local Docker Compose project. It identifies sources by cgroup
+and resolves destination addresses to service names within that project.
 
 ## Run
 
@@ -21,13 +21,14 @@ Vera discovers the project's running containers, attaches its eBPF program to
 their cgroups, and prints connection attempts:
 
 ```text
-nginx -> gateway:8080 pid=1234 process=nginx
-message -> room:8080 pid=1235 process=wget
+ALLOW nginx -> gateway:8080 pid=1234 process=nginx
+ALLOW message -> room:8080 pid=1235 process=wget
 ```
 
 These lines illustrate the format; process IDs vary. Addresses outside the
 selected project remain numeric. Startup information goes to stderr and
-connection events to stdout. Ctrl+C detaches the observer.
+connection events to stdout. `ALLOW`/`DENY` is this instance's policy decision,
+not proof that a connection succeeded. Ctrl+C detaches Vera.
 
 The executable contains its eBPF program: copy `target/release/vera` to another
 location and run it without a separate object file, Docker CLI, or Rust toolchain.
@@ -43,6 +44,42 @@ sudo ./vera observe --project efir --socket /path/to/docker.sock
 Container discovery is a snapshot taken at startup. Start Vera after the
 containers are running and restart it after containers are added or recreated.
 Existing connections do not produce new events for every request or message.
+
+## Block service pairs
+
+Describe denied directions by Compose service name in a TOML file:
+
+```toml
+project = "efir"
+
+[[deny]]
+from = "websocket"
+to = "room"
+```
+
+Run the included [example policy](vera.example.toml):
+
+```bash
+sudo ./target/release/vera enforce --config vera.example.toml
+```
+
+This denies **new direct IPv4/TCP connections** from every currently discovered
+`websocket` container to every current IPv4 address of `room`, on all TCP ports.
+Other directions remain allowed by Vera, including `room` to `websocket`.
+The log shows attempts such as `DENY websocket -> room:8080 ...`.
+
+Rules are validated and loaded into the kernel before attachments are enabled.
+Unknown service names, unknown configuration fields, empty rules, and policies
+that expand beyond 1024 cgroup/address pairs are rejected. Blocking is independent
+of the event reader and remains active if the event buffer fills.
+
+**Existing connections are not closed.** IPv6 (including IPv4-mapped IPv6), UDP,
+proxy paths, and host-published/NAT addresses are outside this policy's scope.
+Rules match the direct container addresses seen by the connect hook.
+
+Policy and container mappings are startup snapshots. Stop the current instance
+and restart Vera after editing the file or recreating containers. Rules exist
+only while this Vera process is alive; exiting or crashing unloads them.
 
 ## Build
 
@@ -71,16 +108,17 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for commit and PR conventions.
 | `crates/common/src/lib.rs` | Shared event layout and byte decoding |
 | `crates/vera/src/main.rs` | CLI, signals, and event output |
 | `crates/vera/src/docker.rs` | Docker API discovery and service/cgroup/IP mappings |
-| `crates/vera/src/observer.rs` | Aya loader, attachments, and ring buffer reader |
+| `crates/vera/src/observer.rs` | Aya loader, deny map, attachments, and event reader |
+| `crates/vera/src/policy.rs` | TOML parsing and service-pair expansion |
 | `crates/vera/build.rs` | Build and embed the eBPF program |
 
 ## Current limits
 
-- Observation only; every connection attempt is allowed. No policies or blocking.
+- Optional deny-list enforcement for new direct IPv4/TCP connections only.
 - One local rootful Docker Engine, cgroup v2, and bridge IPv4 addresses.
 - No automatic refresh after container changes, IPv6/UDP, or RPC/payload inspection.
-- Nested container cgroups without a known ID are printed using their cgroup ID.
-- Ring buffer overflow may drop events; loss counters are not implemented yet.
+- Deny rules match exact discovered cgroup IDs; nested/delegated cgroups are outside enforcement scope.
+- Ring buffer overflow may drop log events, but not disable a deny rule. Loss counters are not implemented yet.
 - Performance and other runtimes have not been evaluated.
 
 CI checks formatting, Clippy, unit tests, and the standalone build.
